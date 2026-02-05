@@ -1,6 +1,7 @@
 #include "wifi_manager_esp32.h"
 #include "chess_lichess.h"
 #include "chess_utils.h"
+#include "config.h"
 #include "page_router.h"
 #include <Arduino.h>
 #include <Preferences.h>
@@ -249,7 +250,8 @@ bool WiFiManagerESP32::connectToWiFi(String ssid, String password, bool fromWeb)
 
   // ESP32 can run both AP and Station modes simultaneously
   WiFi.mode(WIFI_AP_STA); // Enable both AP and Station modes
-
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.begin(ssid.c_str(), password.c_str());
 
   int attempts = 0;

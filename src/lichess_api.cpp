@@ -119,6 +119,7 @@ bool LichessAPI::pollForGameEvent(LichessEvent& event) {
   unsigned long timeout = millis() + 10000;
   while (client.connected() && !client.available()) {
     if (millis() > timeout) {
+      Serial.println("pollForGameEvent timeout");
       client.stop();
       return false;
     }

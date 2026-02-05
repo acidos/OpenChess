@@ -20,9 +20,10 @@ class ChessBot : public ChessGame {
   bool parseStockfishResponse(String response, String& bestMove, float& evaluation);
 
   // Game flow (Stockfish-specific)
-  void makeBotMove();
+ void makeBotMove();
 
  protected:
+  BoardDriver* boardDriver;
   float currentEvaluation; // Evaluation (in pawns, positive = white advantage)
 
   // Move handling - shared with subclasses (e.g., ChessLichess)

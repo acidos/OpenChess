@@ -18,15 +18,6 @@
 // Forward declaration for Lichess config
 struct LichessConfig;
 
-// ---------------------------
-// WiFi Configuration
-// ---------------------------
-#define AP_SSID "OpenChess"
-#define AP_PASSWORD "chess123"
-#define AP_PORT 80
-// Your WiFi Network Credentials (can also be set via web interface)
-#define SECRET_SSID "YOUR_SSID"
-#define SECRET_PASS "YOUR_PASSWORD"
 
 // ---------------------------
 // WiFi Manager Class for ESP32

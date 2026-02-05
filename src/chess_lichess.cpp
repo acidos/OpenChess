@@ -9,6 +9,7 @@ static BotConfig dummyBotConfig = {StockfishSettings::medium(), false};
 
 ChessLichess::ChessLichess(BoardDriver* bd, ChessEngine* ce, WiFiManagerESP32* wm, LichessConfig cfg)
     : ChessBot(bd, ce, wm, dummyBotConfig),
+      boardDriver(bd),
       lichessConfig(cfg),
       currentGameId(""),
       myColor('w'),
@@ -210,26 +211,30 @@ void ChessLichess::sendMoveToLichess(int fromRow, int fromCol, int toRow, int to
   // Track this move so we don't process it as an opponent move when it echoes back
   lastSentMove = uciMove;
 
-  // Retry up to 3 times if sending fails
-  const int maxRetries = 3;
-  int attempt = 0;
+  TouchButton& touchButton = boardDriver->getTouchButton();
+  touchButton.armCancel(true);
   bool sent = false;
-  while (attempt < maxRetries && !sent) {
+  int attempt = 0;
+  while (!sent) {
+    if (touchButton.isCancelRequested()) {
+      touchButton.clearCancel();
+      touchButton.armCancel(false);
+      boardDriver->setOledGameState(OledUi::GameState::IDLE);
+      boardDriver->setOledBodyText("Select game mode");
+      gameOver = true;
+      lastSentMove = "";
+      return;
+    }
     if (LichessAPI::makeMove(currentGameId, uciMove)) {
       sent = true;
       break;
     } else {
-      Serial.printf("ERROR: Failed to send move to Lichess! Attempt %d/%d\n", attempt + 1, maxRetries);
+      Serial.printf("ERROR: Failed to send move to Lichess! Attempt %d\n", attempt + 1);
       delay(500);
       attempt++;
     }
   }
-  if (!sent) {
-    gameOver = true;
-    Serial.println("ERROR: All attempts to send move to Lichess failed, ending game!");
-    boardDriver->flashBoardAnimation(LedColors::Red);
-    lastSentMove = "";
-  }
+  touchButton.armCancel(false);
 }
 
 void ChessLichess::processLichessMove(const String& uciMove) {

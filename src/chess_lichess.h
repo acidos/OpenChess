@@ -33,6 +33,9 @@ class ChessLichess : public ChessBot {
   // Override to handle Lichess-specific moves (with promotion)
   void executeLichessOpponentMove(int fromRow, int fromCol, int toRow, int toCol, char promotion = ' ');
 
+ protected:
+  BoardDriver* boardDriver;
+
  public:
   ChessLichess(BoardDriver* bd, ChessEngine* ce, WiFiManagerESP32* wm, LichessConfig cfg);
   void begin() override;

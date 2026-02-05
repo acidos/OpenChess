@@ -58,6 +58,8 @@ void setup() {
   if (!ChessUtils::ensureNvsInitialized())
     Serial.println("WARNING: NVS init failed (Preferences may not work)");
   boardDriver.begin();
+  boardDriver.setOledGameState(OledUi::GameState::IDLE);
+  boardDriver.setOledBodyText("Select game mode");
   wifiManager.begin();
   Serial.println();
   Serial.println("=== Game Selection Mode ===");
@@ -273,11 +275,13 @@ void handleGameSelection() {
 void initializeSelectedMode(GameMode mode) {
   switch (mode) {
     case MODE_CHESS_MOVES:
+      boardDriver.setOledGameState(OledUi::GameState::HUMAN);
       Serial.println("Starting 'Chess Moves'...");
       chessMoves.begin();
       break;
     case MODE_BOT:
       Serial.printf("Starting 'Chess Bot' (Depth: %d, Player is %s)...\n", botConfig.stockfishSettings.depth, botConfig.playerIsWhite ? "White" : "Black");
+      boardDriver.setOledGameState(OledUi::GameState::AI);
       // Clean up any existing bot instance
       if (chessBot != nullptr)
         delete chessBot;
@@ -286,6 +290,7 @@ void initializeSelectedMode(GameMode mode) {
       chessBot->begin();
       break;
     case MODE_LICHESS:
+      boardDriver.setOledGameState(OledUi::GameState::LICHESS);
       Serial.println("Starting 'Lichess Mode'...");
       // Clean up any existing lichess instance
       if (chessLichess != nullptr)
@@ -295,10 +300,12 @@ void initializeSelectedMode(GameMode mode) {
       chessLichess->begin();
       break;
     case MODE_SENSOR_TEST:
+      boardDriver.setOledGameState(OledUi::GameState::SENSOR_TEST);
       Serial.println("Starting 'Sensor Test'...");
       sensorTest.begin();
       break;
     default:
+      boardDriver.setOledGameState(OledUi::GameState::IDLE);
       showGameSelection();
       break;
   }

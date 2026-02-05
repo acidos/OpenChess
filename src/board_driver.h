@@ -1,6 +1,9 @@
 #ifndef BOARD_DRIVER_H
 #define BOARD_DRIVER_H
 
+#include "led_colors.h"
+#include "oled.h"
+#include "touch_button.h"
 #include <Adafruit_NeoPixel.h>
 #include <atomic>
 #include <freertos/FreeRTOS.h>
@@ -13,42 +16,10 @@
 // ---------------------------
 
 // ---------------------------
-// WS2812B LED Data IN GPIO Pin
-// The strip doesn't need to have a specific layout, calibration will map it correctly
-// ---------------------------
-#define LED_PIN 32
 #define NUM_ROWS 8
 #define NUM_COLS 8
 #define LED_COUNT (NUM_ROWS * NUM_COLS)
 #define BRIGHTNESS 255 // LED brightness: 0-255 (0=off, 255=max). Current: 255 (100% max brightness)
-
-// ---------------------------
-// Shift Register (74HC595) Pins
-// ---------------------------
-// Pin 10 (SRCLR') 5V = don't clear the register
-// Pin 13 (OE') GND = always enabled
-// Pin 11 (SRCLK) GPIO = Shift Register Clock
-#define SR_CLK_PIN 14
-// Pin 12 (RCLK) GPIO = Latch Clock
-#define SR_LATCH_PIN 26
-// Pin 14 (SER) GPIO = Serial data input
-#define SR_SER_DATA_PIN 33
-
-// ---------------------------
-// Row and column pins don't need to be in any particular order, calibration will map them correctly
-// ---------------------------
-
-// ---------------------------
-// Row Input Pins (Safe pins for ESP32: 4, 13, 14, [16-17], 18, 19, 21, 22, 23, 25, 26, 27, 32, 33)
-// ---------------------------
-#define ROW_PIN_0 4
-#define ROW_PIN_1 16
-#define ROW_PIN_2 17
-#define ROW_PIN_3 18
-#define ROW_PIN_4 19
-#define ROW_PIN_5 21
-#define ROW_PIN_6 22
-#define ROW_PIN_7 23
 
 // ---------------------------
 // Sensor Polling Delay and Debounce
@@ -111,6 +82,8 @@ class BoardDriver {
   void doThinking(std::atomic<bool>* stopFlag);
   void doFirework();
   void doFlash(LedRGB color, int times);
+  OledUi oled;
+  TouchButton touchButton;
   bool sensorState[NUM_ROWS][NUM_COLS];
   bool sensorPrev[NUM_ROWS][NUM_COLS];
   bool sensorRaw[NUM_ROWS][NUM_COLS];
@@ -146,6 +119,12 @@ class BoardDriver {
 
  public:
   BoardDriver();
+  template <typename... Args>
+  void setOledBodyText(const char* fmt, Args... args) {
+    oled.setBodyText(fmt, args...);
+  }
+  void setOledGameState(OledUi::GameState state);
+  TouchButton& getTouchButton() { return touchButton; }
   void begin();
   void readSensors();
   bool getSensorState(int row, int col);

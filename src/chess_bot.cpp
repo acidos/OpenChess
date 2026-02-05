@@ -5,7 +5,7 @@
 #include "wifi_manager_esp32.h"
 #include <Arduino.h>
 
-ChessBot::ChessBot(BoardDriver* bd, ChessEngine* ce, WiFiManagerESP32* wm, BotConfig cfg) : ChessGame(bd, ce, wm), botConfig(cfg), currentEvaluation(0.0) {}
+ChessBot::ChessBot(BoardDriver* bd, ChessEngine* ce, WiFiManagerESP32* wm, BotConfig cfg) : ChessGame(bd, ce, wm), botConfig(cfg), boardDriver(bd), currentEvaluation(0.0) {}
 
 void ChessBot::begin() {
   Serial.println("=== Starting Chess Bot Mode ===");
@@ -20,6 +20,7 @@ void ChessBot::begin() {
     Serial.println("Failed to connect to WiFi. Bot mode unavailable.");
     boardDriver->flashBoardAnimation(LedColors::Red);
     gameOver = true;
+    boardDriver->setOledBodyText("No wifi, no AI game, sorry");
     return;
   }
 }
@@ -55,10 +56,26 @@ String ChessBot::makeStockfishRequest(String fen) {
   client.setInsecure();
   String path = StockfishAPI::buildRequestURL(fen, botConfig.stockfishSettings.depth);
   Serial.println("Stockfish request: " STOCKFISH_API_URL + path);
-  // Retry logic
-  for (int attempt = 1; attempt <= botConfig.stockfishSettings.maxRetries; attempt++) {
+  TouchButton& touchButton = boardDriver->getTouchButton();
+  touchButton.armCancel(true);
+  auto shouldCancel = [&]() -> bool {
+    if (!touchButton.isCancelRequested())
+      return false;
+    touchButton.clearCancel();
+    touchButton.armCancel(false);
+    boardDriver->setOledGameState(OledUi::GameState::IDLE);
+    boardDriver->setOledBodyText("Select game mode");
+    gameOver = true;
+    return true;
+  };
+
+  int attempt = 0;
+  while (true) {
+    if (shouldCancel())
+      return "";
+    attempt++;
     if (attempt > 1)
-      Serial.println("Attempt: " + String(attempt) + "/" + String(botConfig.stockfishSettings.maxRetries));
+      Serial.println("Attempt: " + String(attempt));
     if (client.connect(STOCKFISH_API_URL, STOCKFISH_API_PORT)) {
       client.println("GET " + path + " HTTP/1.1");
       client.println("Host: " STOCKFISH_API_URL);
@@ -78,19 +95,17 @@ String ChessBot::makeStockfishRequest(String fen) {
       }
       client.stop();
 
-      if (gotResponse && response.length() > 0)
+      if (gotResponse && response.length() > 0) {
+        touchButton.armCancel(false);
         return response;
+      }
     }
 
     Serial.println("API request timeout or empty response");
-    if (attempt < botConfig.stockfishSettings.maxRetries) {
-      Serial.println("Retrying...");
-      delay(500);
-    }
+    boardDriver->setOledBodyText("Request timeout, retrying...");
+    Serial.println("Retrying...");
+    delay(1000);
   }
-
-  Serial.println("All API request attempts failed");
-  return "";
 }
 
 bool ChessBot::parseStockfishResponse(String response, String& bestMove, float& evaluation) {
@@ -117,6 +132,8 @@ void ChessBot::makeBotMove() {
   String bestMove;
   String response = makeStockfishRequest(ChessUtils::boardToFEN(board, currentTurn, chessEngine));
   stopAnimation->store(true);
+  if (gameOver)
+    return;
   if (parseStockfishResponse(response, bestMove, currentEvaluation)) {
     Serial.println("=== STOCKFISH EVALUATION ===");
     Serial.printf("%s advantage: %.2f pawns\n", currentEvaluation > 0 ? "White" : "Black", currentEvaluation);
@@ -162,10 +179,19 @@ void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCo
   board[fromRow][fromCol] = ' ';
 
   if (!ChessUtils::isCastlingMove(fromRow, fromCol, toRow, toCol, piece)) {
-    if (isEnPassantCapture)
-      Serial.printf("Opponent wants to perform en passant: move pawn from %c%d to %c%d and remove captured pawn at %c%d\n", (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow, (char)('a' + toCol), 8 - capturedPawnRow);
-    else
-      Serial.printf("Opponent wants to move piece from %c%d to %c%d\n", (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+    if (isEnPassantCapture) {
+      boardDriver->setOledBodyText("move pawn from %c%d to %c%d and remove captured pawn at %c%d",
+                                   (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow,
+                                   (char)('a' + toCol), 8 - capturedPawnRow);
+      Serial.printf("Opponent wants to perform en passant: move pawn from %c%d to %c%d and remove captured pawn at %c%d\n",
+                    (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow,
+                    (char)('a' + toCol), 8 - capturedPawnRow);
+    } else {
+      boardDriver->setOledBodyText("move piece from %c%d to %c%d",
+                                   (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+      Serial.printf("Opponent wants to move piece from %c%d to %c%d\n",
+                    (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+    }
 
     bool isCapture = (capturedPiece != ' ');
     showOpponentMoveIndicator(fromRow, fromCol, toRow, toCol, isCapture, isEnPassantCapture, capturedPawnRow);

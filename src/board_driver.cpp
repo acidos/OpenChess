@@ -1,8 +1,10 @@
 #include "board_driver.h"
 #include "chess_utils.h"
+#include "config.h"
 #include "led_colors.h"
 #include <Arduino.h>
 #include <Preferences.h>
+#include <ctype.h>
 #include <math.h>
 
 // Static members for animation queue system
@@ -26,7 +28,12 @@ static constexpr int DefaultRowColToLEDindexMap[NUM_ROWS][NUM_COLS] = {
     {63, 62, 61, 60, 59, 58, 57, 56},
 };
 
-BoardDriver::BoardDriver() : strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800), lastEnabledCol(-2), swapAxes(0), calibrationLoaded(false) {
+BoardDriver::BoardDriver()
+    : strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800),
+      touchButton(this),
+      lastEnabledCol(-2),
+      swapAxes(0),
+      calibrationLoaded(false) {
   for (int i = 0; i < NUM_ROWS; i++)
     toLogicalRow[i] = i;
   for (int i = 0; i < NUM_COLS; i++)
@@ -36,7 +43,13 @@ BoardDriver::BoardDriver() : strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800), la
       ledIndexMap[row][col] = DefaultRowColToLEDindexMap[row][col];
 }
 
+void BoardDriver::setOledGameState(OledUi::GameState state) {
+  oled.setGameState(state);
+}
+
 void BoardDriver::begin() {
+  oled.begin();
+  touchButton.begin(1);
   // Initialize NeoPixel strip
   strip.begin();
   showLEDs(); // turn off all pixels
@@ -323,6 +336,13 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
     }
     square[2] = '\0';
 
+    char msg[64];
+    char squareUpper[3];
+    squareUpper[0] = (char)toupper((unsigned char)square[0]);
+    squareUpper[1] = (char)toupper((unsigned char)square[1]);
+    squareUpper[2] = '\0';
+    snprintf(msg, sizeof(msg), "Place a piece on %s", squareUpper);
+    oled.setBodyText(msg);
     Serial.printf("Place a piece on %s (%s calibration)\n", square, axisToChessRankFile(axis).c_str());
     int row = 0;
     int col = 0;
@@ -346,6 +366,7 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
     if (i == 0) {
       firstRow = row;
       firstCol = col;
+      oled.setBodyText("Remove the piece");
       Serial.println("Remove the piece");
       waitForBoardEmpty();
       continue;
@@ -363,6 +384,8 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
         counts[firstRow]++;
         Serial.printf("%s calibration using rows %s\n", axisToChessRankFile(axis).c_str(), axis != detectedAxis ? "(axis swap)" : "(no axis swap)");
       } else {
+        oled.setBodyText("Calibration error...");
+
         Serial.printf("\n============== AMBIGUOUS %s CALIBRATION ==============\n", axisToChessRankFile(axis).c_str());
         Serial.printf("First press:  row=%d (GPIO %d), col=%d (74HC595 Q%c, pin %d)\n", firstRow, rowPins[firstRow], firstCol, shiftRegOutput(firstCol), shiftRegPin(firstCol));
         Serial.printf("Second press: row=%d (GPIO %d), col=%d (74HC595 Q%c, pin %d)\n", row, rowPins[row], col, shiftRegOutput(col), shiftRegPin(col));
@@ -380,6 +403,7 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
     if (detectedAxis == UnknownAxis) {
       // Will never happen due to above logic, but just in case
       Serial.printf("Ambiguous %s calibration (no orientation detected). Retry.\n", axisToChessRankFile(axis).c_str());
+      oled.setBodyText("Calibration error...");
       showCalibrationError();
       i = -1;
       continue;
@@ -398,6 +422,8 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
         Serial.printf("[ERROR] Row %d (GPIO %d) already has %s assigned. Retry %s.\n", pin, rowPins[pin], assignedRankFile, square);
       else
         Serial.printf("[ERROR] Col %d (74HC595 Q%c, pin %d) already has %s assigned. Retry %s.\n", pin, shiftRegOutput(pin), shiftRegPin(pin), assignedRankFile, square);
+
+      oled.setBodyText("Calibration error...");
       showCalibrationError();
       i--;
       continue;
@@ -406,6 +432,7 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
     axisPinsOrder[pin] = i;
     counts[pin]++;
 
+    oled.setBodyText("Remove the piece");
     Serial.println("Remove the piece");
     waitForBoardEmpty();
   }
@@ -414,6 +441,8 @@ bool BoardDriver::calibrateAxis(Axis axis, uint8_t* axisPinsOrder, size_t NUM_PI
 }
 
 bool BoardDriver::runCalibration() {
+  oled.setGameState(OledUi::GameState::CALIBRATION);
+
   // Calibration animation - light up each pixel sequentially
   for (int i = 0; i < LED_COUNT; i++) {
     strip.setPixelColor(i, strip.Color(LedColors::White.r, LedColors::White.g, LedColors::White.b));
@@ -457,12 +486,14 @@ bool BoardDriver::runCalibration() {
   Serial.println("- If calibration starts but doesn't continue after asking you to place 1 piece and you see no errors:");
   Serial.println("  either multiple magnets are detected within half a second OR no magnet is detected (try the other side of the magnet)");
   Serial.println("================================================================================");
+  oled.setBodyText("Empty the board");
   waitForBoardEmpty();
 
   bool swapAxes1 = calibrateAxis(Axis::RowsAxis, toLogicalRow, NUM_ROWS, false);
   bool swapAxes2 = calibrateAxis(Axis::ColsAxis, toLogicalCol, NUM_COLS, swapAxes1);
   if (swapAxes1 != swapAxes2) {
     Serial.println("Inconsistent axis orientation detected during calibration. Restarting calibration.");
+    oled.setBodyText("Calibration error...");
     showCalibrationError();
     return runCalibration();
   }
@@ -490,27 +521,36 @@ bool BoardDriver::runCalibration() {
     int row = 0;
     int col = 0;
     displayCalibrationLEDs(pixelIndex);
+
+    oled.setBodyText("Place a piece on each new lighted square");
+
     waitForSingleRawPress(row, col);
 
     uint8_t logicalRow = toLogicalRow[swapAxes ? col : row];
     uint8_t logicalCol = toLogicalCol[swapAxes ? row : col];
     if (logicalUsed[logicalRow][logicalCol]) {
       Serial.printf("Duplicate square %c%c detected. Retry LED %d.\n", (char)('a' + logicalCol), (char)('8' - logicalRow), pixelIndex);
+      oled.setBodyText("Duplicate square detected");
+
       showCalibrationError();
       pixelIndex--;
       continue;
     }
     logicalUsed[logicalRow][logicalCol] = true;
     ledIndexMap[logicalRow][logicalCol] = pixelIndex;
+
     Serial.printf("  LED %d -> %c%c\n", pixelIndex, (char)('a' + logicalCol), (char)('8' - logicalRow));
 
     displayCalibrationLEDs(pixelIndex + 1);
+
+    oled.setBodyText("Remove the piece");
 
     Serial.println("Remove the piece");
     waitForBoardEmpty();
   }
 
   clearAllLEDs();
+  oled.setBodyText("Calibration complete");
   Serial.println("Calibration complete");
   return false;
 }
