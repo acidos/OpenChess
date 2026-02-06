@@ -158,7 +158,13 @@ void OledUi::setBodyText(const char* fmt, ...) {
   const int maxWidth = DISP_W - 2 * PADDING;
 
   if (textValue.length() > 0) {
-    if (u8g2.getStrWidth(textValue.c_str()) <= maxWidth) {
+    const int newlineIndex = textValue.indexOf('\n');
+    if (newlineIndex >= 0) {
+      line1 = textValue.substring(0, newlineIndex);
+      line2 = textValue.substring(newlineIndex + 1);
+      line1.trim();
+      line2.trim();
+    } else if (u8g2.getStrWidth(textValue.c_str()) <= maxWidth) {
       line1 = textValue;
     } else {
       int splitIndex = -1;

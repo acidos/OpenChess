@@ -141,15 +141,13 @@ void ChessLichess::update() {
   char piece;
   if ((currentTurn == myColor) && tryPlayerMove(myColor, fromRow, fromCol, toRow, toCol, piece)) {
     // Player's turn - handle physical move
-    char promotion = ' ';
-    if (chessEngine->isPawnPromotion(piece, toRow))
-      promotion = (myColor == 'w') ? 'Q' : 'q';
+    char promotion = '\0';
     // Process locally FIRST - show animations immediately
-    processPlayerMove(fromRow, fromCol, toRow, toCol, piece);
+    processPlayerMove(fromRow, fromCol, toRow, toCol, piece, &promotion);
     updateGameStatus();
     wifiManager->updateBoardState(ChessUtils::boardToFEN(board, currentTurn, chessEngine), ChessUtils::evaluatePosition(board));
     // Then send move to Lichess (blocking)
-    sendMoveToLichess(fromRow, fromCol, toRow, toCol, promotion);
+    sendMoveToLichess(fromRow, fromCol, toRow, toCol, promotion == '\0' ? ' ' : promotion);
     boardDriver->updateSensorPrev();
     if (stopAnimation == nullptr && !gameOver)
       stopAnimation = boardDriver->startThinkingAnimation();
@@ -252,13 +250,5 @@ void ChessLichess::processLichessMove(const String& uciMove) {
 }
 
 void ChessLichess::executeLichessOpponentMove(int fromRow, int fromCol, int toRow, int toCol, char promotion) {
-  char piece = board[fromRow][fromCol];
-
-  // Handle promotion - modify the piece before calling the parent's executeOpponentMove
-  if (promotion != ' ' && promotion != '\0') {
-    board[fromRow][fromCol] = promotion;
-  }
-
-  // Use parent's executeOpponentMove for the actual move handling
-  executeOpponentMove(fromRow, fromCol, toRow, toCol);
+  executeOpponentMove(fromRow, fromCol, toRow, toCol, promotion);
 }

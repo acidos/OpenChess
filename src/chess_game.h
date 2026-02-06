@@ -31,7 +31,7 @@ class ChessGame {
   void initializeBoard();
   void waitForBoardSetup();
   void waitForBoardSetup(const char targetBoard[8][8]);
-  void processPlayerMove(int fromRow, int fromCol, int toRow, int toCol, char piece);
+  void processPlayerMove(int fromRow, int fromCol, int toRow, int toCol, char piece, char* promotionOut = nullptr);
   bool tryPlayerMove(char playerColor, int& fromRow, int& fromCol, int& toRow, int& toCol, char& movedPiece);
   void updateGameStatus();
 
@@ -42,6 +42,7 @@ class ChessGame {
   bool applyPawnPromotionIfNeeded(int toRow, int toCol, char movedPiece, char& promotedPieceOut);
   bool findKingPosition(char colorToMove, int& kingRow, int& kingCol);
   void confirmSquareCompletion(int row, int col);
+  char promptPromotionChoice(char pawn, int toRow, int toCol);
 
   // En passant helpers
   char applyEnPassant(int toRow, int toCol, char piece);

@@ -40,6 +40,14 @@ class WiFiManagerESP32 {
   BoardDriver* boardDriver;
   String currentFen; // Current board state in FEN notation
   float boardEvaluation;
+  String statusMessage;
+
+  // Promotion selection state (web UI)
+  bool promotionActive;
+  char promotionColor; // 'w' or 'b'
+  String promotionSquare;
+  bool promotionSelectionReady;
+  char promotionSelection;
 
   // Board edit storage (pending edits from web interface)
   String pendingFenEdit;
@@ -50,6 +58,7 @@ class WiFiManagerESP32 {
   String getBoardUpdateJSON();
   String getLichessInfoJSON();
   void handleBoardEditSuccess(AsyncWebServerRequest* request);
+  void handlePromotionSelection(AsyncWebServerRequest* request);
   void handleConnectWiFi(AsyncWebServerRequest* request);
   void handleGameSelection(AsyncWebServerRequest* request);
   void handleSaveLichessToken(AsyncWebServerRequest* request);
@@ -73,6 +82,11 @@ class WiFiManagerESP32 {
   void updateBoardState(const String& fen, float evaluation = 0.0f);
   String getCurrentFen() { return currentFen; }
   float getEvaluation() { return boardEvaluation; }
+  void setStatusMessage(const String& message);
+  void clearStatusMessage() { statusMessage = ""; }
+  void startPromotionSelection(char color, const String& square);
+  bool takePromotionSelection(char& outChoice);
+  void clearPromotionRequest();
   // Board edit management (FEN-based)
   bool getPendingBoardEdit(String& fenOut);
   void clearPendingEdit();

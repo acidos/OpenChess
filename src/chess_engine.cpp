@@ -341,7 +341,7 @@ bool ChessEngine::isPawnPromotion(char piece, int targetRow) {
   return false;
 }
 
-// Get the promoted piece (always queen for now)
+// Default promoted piece (queen)
 char ChessEngine::getPromotedPiece(char piece) {
   return (piece == 'P') ? 'Q' : 'q';
 }

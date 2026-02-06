@@ -4,6 +4,7 @@
 #include "stockfish_api.h"
 #include "wifi_manager_esp32.h"
 #include <Arduino.h>
+#include <ctype.h>
 
 ChessBot::ChessBot(BoardDriver* bd, ChessEngine* ce, WiFiManagerESP32* wm, BotConfig cfg) : ChessGame(bd, ce, wm), botConfig(cfg), boardDriver(bd), currentEvaluation(0.0) {}
 
@@ -13,13 +14,18 @@ void ChessBot::begin() {
   Serial.printf("Bot plays: %s\n", botConfig.playerIsWhite ? "Black" : "White");
   Serial.printf("Bot Difficulty: Depth %d, Timeout %dms\n", botConfig.stockfishSettings.depth, botConfig.stockfishSettings.timeoutMs);
   Serial.println("====================================");
+  boardDriver->setOledBodyText("Bot: %s, diff.: %d\ntimeout: %d ms", botConfig.playerIsWhite ? "Black" : "White", botConfig.stockfishSettings.depth, botConfig.stockfishSettings.timeoutMs);
+
   if (wifiManager->connectToWiFi(wifiManager->getWiFiSSID(), wifiManager->getWiFiPassword())) {
     initializeBoard();
+    delay(3000);
     waitForBoardSetup();
+    boardDriver->setOledBodyText("Starting...");
   } else {
     Serial.println("Failed to connect to WiFi. Bot mode unavailable.");
     boardDriver->flashBoardAnimation(LedColors::Red);
     gameOver = true;
+    boardDriver->setOledGameState(OledUi::GameState::IDLE);
     boardDriver->setOledBodyText("No wifi, no AI game, sorry");
     return;
   }
@@ -157,16 +163,21 @@ void ChessBot::makeBotMove() {
         Serial.println("ERROR: Bot tried to move from an empty square!");
         return;
       }
-      executeOpponentMove(fromRow, fromCol, toRow, toCol);
+      char promotion = ' ';
+      if (bestMove.length() >= 5)
+        promotion = bestMove[4];
+      executeOpponentMove(fromRow, fromCol, toRow, toCol, promotion);
     } else {
       Serial.printf("Failed to parse bot move - %s\n", validationError.c_str());
     }
   }
 }
 
-void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCol) {
+void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCol, char promotion) {
   char piece = board[fromRow][fromCol];
   char capturedPiece = board[toRow][toCol];
+  const bool isPromotion = (promotion != ' ' && promotion != '\0');
+  const char promotedPiece = isPromotion ? ((piece == 'P') ? (char)toupper(promotion) : (char)tolower(promotion)) : piece;
 
   updateEnPassantTarget(fromRow, fromCol, toRow, piece);
   bool isEnPassantCapture = ChessUtils::isEnPassantMove(fromRow, fromCol, toRow, toCol, piece, capturedPiece);
@@ -175,22 +186,33 @@ void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCo
     capturedPiece = applyEnPassant(toRow, toCol, piece);
   }
 
-  board[toRow][toCol] = piece;
+  board[toRow][toCol] = promotedPiece;
   board[fromRow][fromCol] = ' ';
 
   if (!ChessUtils::isCastlingMove(fromRow, fromCol, toRow, toCol, piece)) {
     if (isEnPassantCapture) {
-      boardDriver->setOledBodyText("move pawn from %c%d to %c%d and remove captured pawn at %c%d",
+      boardDriver->setOledBodyText("Move pawn %c%d->%c%d\nRemove pawn at %c%d",
                                    (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow,
                                    (char)('a' + toCol), 8 - capturedPawnRow);
       Serial.printf("Opponent wants to perform en passant: move pawn from %c%d to %c%d and remove captured pawn at %c%d\n",
                     (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow,
                     (char)('a' + toCol), 8 - capturedPawnRow);
     } else {
-      boardDriver->setOledBodyText("move piece from %c%d to %c%d",
-                                   (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
-      Serial.printf("Opponent wants to move piece from %c%d to %c%d\n",
-                    (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+      if (isPromotion) {
+        const char promoDisplay = (char)toupper(promotedPiece);
+        boardDriver->setOledBodyText("Move pawn %c%d->%c%d\nPromote to %c",
+                                     (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow, promoDisplay);
+        Serial.printf("Opponent wants to promote: move pawn from %c%d to %c%d and promote to %c\n",
+                      (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow, promoDisplay);
+        if (wifiManager != nullptr) {
+          wifiManager->setStatusMessage("Promote to " + String(promoDisplay));
+        }
+      } else {
+        boardDriver->setOledBodyText("Move piece: %c%d to %c%d",
+                                     (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+        Serial.printf("Opponent wants to move piece from %c%d to %c%d\n",
+                      (char)('a' + fromCol), 8 - fromRow, (char)('a' + toCol), 8 - toRow);
+      }
     }
 
     bool isCapture = (capturedPiece != ' ');
@@ -198,6 +220,7 @@ void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCo
     waitForOpponentMoveCompletion(fromRow, fromCol, toRow, toCol, isCapture, isEnPassantCapture, capturedPawnRow);
     boardDriver->clearAllLEDs();
   } else {
+    boardDriver->setOledBodyText("Opponent wants to castle");
     Serial.println("Opponent wants to castle");
     applyCastling(fromRow, fromCol, toRow, toCol, piece, true);
   }
@@ -205,6 +228,7 @@ void ChessBot::executeOpponentMove(int fromRow, int fromCol, int toRow, int toCo
 
   if (capturedPiece != ' ') {
     Serial.printf("Piece captured: %c\n", capturedPiece);
+    boardDriver->setOledBodyText("Piece captured: %c", capturedPiece);
     boardDriver->captureAnimation(toRow, toCol);
   } else {
     confirmSquareCompletion(toRow, toCol);

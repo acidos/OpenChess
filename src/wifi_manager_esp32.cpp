@@ -5,10 +5,27 @@
 #include "page_router.h"
 #include <Arduino.h>
 #include <Preferences.h>
+#include <ctype.h>
 
 static const char* INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-WiFiManagerESP32::WiFiManagerESP32(BoardDriver* bd) : boardDriver(bd), server(AP_PORT), wifiSSID(SECRET_SSID), wifiPassword(SECRET_PASS), gameMode("0"), lichessToken(""), botConfig(), currentFen(INITIAL_FEN), hasPendingEdit(false), boardEvaluation(0.0f) {}
+WiFiManagerESP32::WiFiManagerESP32(BoardDriver* bd)
+    : boardDriver(bd),
+      server(AP_PORT),
+      wifiSSID(SECRET_SSID),
+      wifiPassword(SECRET_PASS),
+      gameMode("0"),
+      lichessToken(""),
+      botConfig(),
+      currentFen(INITIAL_FEN),
+      hasPendingEdit(false),
+      boardEvaluation(0.0f),
+      statusMessage(""),
+      promotionActive(false),
+      promotionColor('w'),
+      promotionSquare(""),
+      promotionSelectionReady(false),
+      promotionSelection(' ') {}
 
 void WiFiManagerESP32::begin() {
   Serial.println("=== Starting OpenChess WiFi Manager (ESP32) ===");
@@ -56,6 +73,7 @@ void WiFiManagerESP32::begin() {
   // Set up web server routes with async handlers
   server.on("/board-update", HTTP_GET, [this](AsyncWebServerRequest* request) { request->send(200, "application/json", this->getBoardUpdateJSON()); });
   server.on("/board-update", HTTP_POST, [this](AsyncWebServerRequest* request) { this->handleBoardEditSuccess(request); });
+  server.on("/promotion", HTTP_POST, [this](AsyncWebServerRequest* request) { this->handlePromotionSelection(request); });
   server.on("/wifi-info", HTTP_GET, [this](AsyncWebServerRequest* request) { request->send(200, "application/json", this->getWiFiInfoJSON()); });
   server.on("/connect-wifi", HTTP_POST, [this](AsyncWebServerRequest* request) { this->handleConnectWiFi(request); });
   server.on("/gameselect", HTTP_POST, [this](AsyncWebServerRequest* request) { this->handleGameSelection(request); });
@@ -82,9 +100,32 @@ void WiFiManagerESP32::begin() {
   Serial.println("Web server started on port 80");
 }
 
+static String escapeJsonString(const String& input) {
+  String out = "";
+  for (int i = 0; i < input.length(); i++) {
+    char c = input[i];
+    if (c == '\\' || c == '"') {
+      out += '\\';
+      out += c;
+    } else if (c == '\n') {
+      out += "\\n";
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 String WiFiManagerESP32::getBoardUpdateJSON() {
   String resp = "{\"fen\":\"" + currentFen + "\"";
-  resp += ",\"evaluation\":" + String(boardEvaluation, 2) + "}";
+  resp += ",\"evaluation\":" + String(boardEvaluation, 2);
+  resp += ",\"message\":\"" + escapeJsonString(statusMessage) + "\"";
+  resp += ",\"promotionActive\":" + String(promotionActive ? "true" : "false");
+  if (promotionActive) {
+    resp += ",\"promotionColor\":\"" + String(promotionColor) + "\"";
+    resp += ",\"promotionSquare\":\"" + promotionSquare + "\"";
+  }
+  resp += "}";
   return resp;
 }
 
@@ -102,6 +143,27 @@ void WiFiManagerESP32::handleBoardEditSuccess(AsyncWebServerRequest* request) {
     Serial.println("Board edit failed: no FEN parameter");
     request->send(400, "text/plain", "Missing FEN parameter");
   }
+}
+
+void WiFiManagerESP32::handlePromotionSelection(AsyncWebServerRequest* request) {
+  if (!request->hasArg("piece")) {
+    request->send(400, "text/plain", "Missing piece parameter");
+    return;
+  }
+  String pieceArg = request->arg("piece");
+  if (pieceArg.length() == 0) {
+    request->send(400, "text/plain", "Empty piece parameter");
+    return;
+  }
+  char piece = (char)tolower(pieceArg[0]);
+  if (piece != 'q' && piece != 'r' && piece != 'b' && piece != 'n') {
+    request->send(400, "text/plain", "Invalid promotion piece");
+    return;
+  }
+  promotionSelection = piece;
+  promotionSelectionReady = true;
+  promotionActive = false;
+  request->send(200, "text/plain", "OK");
 }
 
 void WiFiManagerESP32::handleConnectWiFi(AsyncWebServerRequest* request) {
@@ -225,6 +287,33 @@ LichessConfig WiFiManagerESP32::getLichessConfig() {
 void WiFiManagerESP32::updateBoardState(const String& fen, float evaluation) {
   currentFen = fen;
   boardEvaluation = evaluation;
+}
+
+void WiFiManagerESP32::setStatusMessage(const String& message) {
+  statusMessage = message;
+}
+
+void WiFiManagerESP32::startPromotionSelection(char color, const String& square) {
+  promotionActive = true;
+  promotionColor = color;
+  promotionSquare = square;
+  promotionSelectionReady = false;
+  promotionSelection = ' ';
+}
+
+bool WiFiManagerESP32::takePromotionSelection(char& outChoice) {
+  if (!promotionSelectionReady)
+    return false;
+  outChoice = promotionSelection;
+  promotionSelectionReady = false;
+  promotionSelection = ' ';
+  return true;
+}
+
+void WiFiManagerESP32::clearPromotionRequest() {
+  promotionActive = false;
+  promotionSelectionReady = false;
+  promotionSelection = ' ';
 }
 
 bool WiFiManagerESP32::getPendingBoardEdit(String& fenOut) {

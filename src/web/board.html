@@ -104,9 +104,25 @@
             </div>
         </div>
 
+        <!-- Status message (e.g., AI promotion) -->
+        <div class="status anim-panel" id="status-message" style="display: none;"></div>
+
         <!-- Edit mode instructions (above board, hidden on interaction) -->
         <div class="status anim-panel" id="edit-instructions">
             Drag pieces to edit the board
+        </div>
+
+        <!-- Promotion selection overlay -->
+        <div id="promotion-popup" class="promotion-overlay">
+            <div class="promotion-card">
+                <div class="promotion-title" id="promotion-title">Choose promotion</div>
+                <div class="promotion-buttons">
+                    <button class="promotion-btn" data-piece="q">Queen</button>
+                    <button class="promotion-btn" data-piece="r">Rook</button>
+                    <button class="promotion-btn" data-piece="b">Bishop</button>
+                    <button class="promotion-btn" data-piece="n">Knight</button>
+                </div>
+            </div>
         </div>
 
         <!-- FEN display/edit section (shown in edit mode) -->
@@ -766,6 +782,27 @@
             text.style.color = textColor;
         }
 
+        function updateStatusMessage(message) {
+            const statusEl = $('#status-message');
+            if (message && message.length > 0) {
+                statusEl.text(message);
+                statusEl.show();
+            } else {
+                statusEl.hide();
+            }
+        }
+
+        function showPromotionPopup(color, square) {
+            const colorLabel = (color === 'b') ? 'Black' : 'White';
+            const title = square ? `Promote ${colorLabel} pawn on ${square}` : `Promote ${colorLabel} pawn`;
+            $('#promotion-title').text(title);
+            $('#promotion-popup').addClass('visible');
+        }
+
+        function hidePromotionPopup() {
+            $('#promotion-popup').removeClass('visible');
+        }
+
         // Fetch board state from server
         function fetchBoardState() {
             if (editMode) return;
@@ -778,6 +815,14 @@
                     }
                     if (data.evaluation !== undefined) {
                         updateEvaluationBar(data.evaluation);
+                    }
+                    if (data.message !== undefined) {
+                        updateStatusMessage(data.message);
+                    }
+                    if (data.promotionActive) {
+                        showPromotionPopup(data.promotionColor, data.promotionSquare);
+                    } else {
+                        hidePromotionPopup();
                     }
                 })
                 .catch(error => {
@@ -908,6 +953,25 @@
             loadSettings();
             initBoard();
             startPolling();
+
+            $('.promotion-btn').on('click', function () {
+                const piece = $(this).data('piece');
+                fetch('/promotion', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: 'piece=' + encodeURIComponent(piece)
+                })
+                    .then(response => {
+                        if (response.ok) {
+                            hidePromotionPopup();
+                        } else {
+                            alert('Failed to submit promotion choice.');
+                        }
+                    })
+                    .catch(() => {
+                        alert('Network error while submitting promotion choice.');
+                    });
+            });
 
             $('#modeToggleBtn').on('click', function () {
                 if (editMode) {

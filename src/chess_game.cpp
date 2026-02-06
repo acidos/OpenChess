@@ -1,6 +1,7 @@
 #include "chess_game.h"
 #include "chess_utils.h"
 #include "wifi_manager_esp32.h"
+#include <ctype.h>
 #include <string.h>
 
 const char ChessGame::INITIAL_BOARD[8][8] = {
@@ -30,7 +31,7 @@ void ChessGame::waitForBoardSetup() {
 
 void ChessGame::waitForBoardSetup(const char targetBoard[8][8]) {
   Serial.println("Set up the board in the required position...");
-
+  boardDriver->setOledBodyText("Place pieces on the board");
   boardDriver->acquireLEDs();
   boardDriver->clearAllLEDs(false);
   bool allCorrect = false;
@@ -88,7 +89,7 @@ void ChessGame::waitForBoardSetup(const char targetBoard[8][8]) {
   boardDriver->updateSensorPrev();
 }
 
-void ChessGame::processPlayerMove(int fromRow, int fromCol, int toRow, int toCol, char piece) {
+void ChessGame::processPlayerMove(int fromRow, int fromCol, int toRow, int toCol, char piece, char* promotionOut) {
   char capturedPiece = board[toRow][toCol];
 
   updateEnPassantTarget(fromRow, fromCol, toRow, piece);
@@ -117,6 +118,10 @@ void ChessGame::processPlayerMove(int fromRow, int fromCol, int toRow, int toCol
   if (applyPawnPromotionIfNeeded(toRow, toCol, piece, promotedPiece)) {
     Serial.printf("Pawn promoted to %c\n", promotedPiece);
     boardDriver->promotionAnimation(toCol);
+    if (promotionOut != nullptr)
+      *promotionOut = promotedPiece;
+  } else if (promotionOut != nullptr) {
+    *promotionOut = '\0';
   }
 }
 
@@ -302,6 +307,7 @@ void ChessGame::updateGameStatus() {
   if (chessEngine->isCheckmate(board, currentTurn)) {
     char winnerColor = (currentTurn == 'w') ? 'b' : 'w';
     Serial.printf("CHECKMATE! %s wins!\n", ChessUtils::colorName(winnerColor));
+    boardDriver->setOledBodyText("CHECKMATE! %s wins!\n", ChessUtils::colorName(winnerColor));
     boardDriver->fireworkAnimation();
     gameOver = true;
     return;
@@ -309,6 +315,7 @@ void ChessGame::updateGameStatus() {
 
   if (chessEngine->isStalemate(board, currentTurn)) {
     Serial.println("STALEMATE! Game is a draw.");
+    boardDriver->setOledBodyText("STALEMATE! Game is a draw.");
     boardDriver->clearAllLEDs();
     gameOver = true;
     return;
@@ -316,6 +323,7 @@ void ChessGame::updateGameStatus() {
 
   if (chessEngine->isKingInCheck(board, currentTurn)) {
     Serial.printf("%s is in CHECK!\n", ChessUtils::colorName(currentTurn));
+    boardDriver->setOledBodyText("%s is in CHECK!\n", ChessUtils::colorName(currentTurn));
     boardDriver->clearAllLEDs(false);
 
     int kingRow = -1;
@@ -325,6 +333,7 @@ void ChessGame::updateGameStatus() {
   }
 
   Serial.printf("It's %s's turn !\n", ChessUtils::colorName(currentTurn));
+  boardDriver->setOledBodyText("It's %s's turn !\n", ChessUtils::colorName(currentTurn));
 }
 
 void ChessGame::setBoardState(char newBoardState[8][8]) {
@@ -478,11 +487,55 @@ bool ChessGame::applyPawnPromotionIfNeeded(int toRow, int toCol, char movedPiece
   if (!chessEngine->isPawnPromotion(movedPiece, toRow))
     return false;
 
-  promotedPieceOut = chessEngine->getPromotedPiece(movedPiece);
+  promotedPieceOut = promptPromotionChoice(movedPiece, toRow, toCol);
   board[toRow][toCol] = promotedPieceOut;
   return true;
 }
 
 void ChessGame::confirmSquareCompletion(int row, int col) {
   boardDriver->blinkSquare(row, col, LedColors::Green, 1);
+}
+
+char ChessGame::promptPromotionChoice(char pawn, int toRow, int toCol) {
+  const bool isWhite = (pawn == 'P');
+  const char options[4] = {'Q', 'R', 'B', 'N'};
+  int optionIndex = 0;
+  char selected = options[optionIndex];
+  TouchButton& touchButton = boardDriver->getTouchButton();
+
+  // Clear any pending button events before prompting.
+  touchButton.takeShortPress();
+  touchButton.takeLongPress();
+
+  const String square = String((char)('a' + toCol)) + String(8 - toRow);
+  if (wifiManager != nullptr)
+    wifiManager->startPromotionSelection(isWhite ? 'w' : 'b', square);
+
+  boardDriver->setOledBodyText("Promote: %c\nTap=cycle Hold=ok", selected);
+
+  while (true) {
+    if (wifiManager != nullptr) {
+      char webChoice = '\0';
+      if (wifiManager->takePromotionSelection(webChoice)) {
+        selected = (char)toupper(webChoice);
+        break;
+      }
+    }
+
+    TouchButton::Event event = touchButton.pollForEvent();
+    if (event == TouchButton::Event::ShortPress) {
+      optionIndex = (optionIndex + 1) % 4;
+      selected = options[optionIndex];
+      boardDriver->setOledBodyText("Promote: %c\nTap=cycle Hold=ok", selected);
+    } else if (event == TouchButton::Event::LongPress) {
+      break;
+    }
+
+    delay(50);
+  }
+
+  if (wifiManager != nullptr)
+    wifiManager->clearPromotionRequest();
+
+  return isWhite ? selected : (char)tolower(selected);
 }
